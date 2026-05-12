@@ -1,0 +1,19 @@
+# Host artefacts that must not leak into the image.
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+.coverage.*
+.smoke.db
+storage/pdfs/*.pdf
+!storage/pdfs/.gitkeep
+.env
+.env.local
+*.log
+.git/
+.gitignore
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,222 @@
+# Production compose for a single-host Hetzner deploy.
+#
+# Standalone file (not a merge override) — invoke with:
+#
+#     docker compose -f docker-compose.prod.yml up -d
+#
+# Differences vs. docker-compose.yml (dev/integration):
+#   - No source bind-mounts: containers run the built image as-is.
+#   - No `--reload`: backend uses the default CMD from the Dockerfile.
+#   - No host port bindings on backend, postgres, redis, admin, public-site.
+#     The reverse proxy MUST join `cnb-net` (see "Reverse proxy" below).
+#   - restart: unless-stopped on every long-running service.
+#   - Healthchecks gate dependents.
+#
+# ── Required environment variables (set in .env) ───────────────────────────
+#   ENVIRONMENT=production
+#   SECRET_KEY=<48+ random chars; backend refuses to start with the default>
+#   POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+#   DATABASE_URL=postgresql+psycopg2://<user>:<password>@postgres:5432/<db>
+#   REDIS_URL=redis://redis:6379/0
+#   ADMIN_USERNAME + ADMIN_PASSWORD_HASH    (preferred — generate via
+#       `docker compose -f docker-compose.prod.yml run --rm backend \
+#         python -m app.scripts.hash_password`)
+#   OR ADMIN_API_TOKEN  (≥ 24 chars, no default-looking values)
+#   ALLOWED_ORIGINS=https://www.example.sk,https://admin.example.sk
+#   PUBLIC_BASE_URL=https://www.example.sk
+#   NEXT_PUBLIC_API_URL=https://api.example.sk
+# See .env.production.example for the full list.
+#
+# ── Reverse proxy ──────────────────────────────────────────────────────────
+# This compose does NOT include a reverse proxy. Run Caddy / nginx / Traefik
+# in a separate container and attach it to the `cnb-net` network:
+#
+#   docker run -d --name caddy \
+#     --network cnb-net \
+#     -p 80:80 -p 443:443 \
+#     -v ./Caddyfile:/etc/caddy/Caddyfile \
+#     -v caddy_data:/data \
+#     caddy:2
+#
+# Inside Caddyfile point the upstream at the Docker DNS names:
+#
+#   www.example.sk   { reverse_proxy public-site:3000 }
+#   admin.example.sk { reverse_proxy admin:3000 }
+#   api.example.sk   { reverse_proxy backend:8000 }
+#
+# TLS is handled by the reverse proxy (Caddy autotrusts Let's Encrypt).
+# Do NOT terminate TLS inside the backend container.
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required in production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required in production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # NOTE: no `ports:` — Postgres is reachable only on the cnb-net network
+    # as `postgres:5432`. For host-side maintenance (pg_dump etc.), use
+    # `docker compose exec postgres ...` instead of exposing the port.
+    networks:
+      - cnb-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # `--save ""` disables periodic RDB snapshots. Redis here is only the
+    # Celery broker + slowapi rate-limit store; nothing in it is worth
+    # persisting across a host reboot.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # NOTE: no `ports:` — reachable only as `redis:6379` on cnb-net.
+    networks:
+      - cnb-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    image: cnb-backend:prod
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Derive DATABASE_URL from the canonical Postgres vars so it can't
+      # drift. Compose substitutes ${VAR} here at startup; the `environment:`
+      # block beats `env_file:` for any key set in both. The operator only
+      # has to maintain POSTGRES_* in .env.
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      # Hard fail on missing public-facing config — these break CORS and
+      # OpenGraph/canonical URLs in ways that are hard to diagnose.
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required (e.g. https://www.example.sk,https://admin.example.sk)}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL is required (e.g. https://www.example.sk)}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # NOTE: no `ports:` and no source mount. The Dockerfile's CMD is
+    # /app/scripts/start.sh which runs alembic, then seed (idempotent),
+    # then `exec uvicorn ...` WITHOUT --reload. Caddy/nginx on cnb-net
+    # reaches us as http://backend:8000.
+    volumes:
+      - pdfdata:/app/storage/pdfs
+    networks:
+      - cnb-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  worker:
+    image: cnb-backend:prod
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Same DB-URL derivation as backend, for the same reason.
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        # Worker doesn't need backend HTTP, but waiting for backend's
+        # healthcheck guarantees migrations have already run before the
+        # worker tries to touch the DB.
+        condition: service_healthy
+    volumes:
+      - pdfdata:/app/storage/pdfs
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    networks:
+      - cnb-net
+    healthcheck:
+      # `celery status` queries the broker for live workers and prints
+      # `-> celery@<hostname>: OK`. A failed `grep '^->'` means no worker
+      # has registered — restart_policy will recreate the container.
+      test: ["CMD-SHELL", "celery -A app.tasks.celery_app status 2>&1 | grep -q '^->' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  admin:
+    build:
+      context: ./admin
+      # Multi-stage Dockerfile: `prod` runs `npm run start` over a
+      # pre-built `.next/` (vs. the `dev` target used by docker-compose.yml).
+      target: prod
+      args:
+        # NEXT_PUBLIC_* values are baked into the client bundle at
+        # build time, NOT at container start — both MUST be build args.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (https://api.example.sk)}
+        NEXT_PUBLIC_PUBLIC_URL: ${NEXT_PUBLIC_PUBLIC_URL:?NEXT_PUBLIC_PUBLIC_URL is required (https://www.example.sk) — used by admin's "Preview landing" link}
+    image: cnb-admin:prod
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:8000
+      NODE_ENV: production
+    networks:
+      - cnb-net
+    healthcheck:
+      # Busybox `wget` is in node:20-alpine by default; `--spider` does a
+      # HEAD-style check without downloading the body.
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    # NOTE: no `ports:` — Caddy reaches us as http://admin:3000.
+
+  public-site:
+    build:
+      context: ./public-site
+      target: prod
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (https://api.example.sk)}
+    image: cnb-public-site:prod
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:8000
+      NODE_ENV: production
+    networks:
+      - cnb-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    # NOTE: no `ports:` — Caddy reaches us as http://public-site:3000.
+
+# Named network with an explicit stable name so a reverse-proxy container
+# from outside this compose can attach via `docker network connect cnb-net`.
+networks:
+  cnb-net:
+    name: cnb-net
+    driver: bridge
+
+volumes:
+  pgdata:
+  pdfdata:

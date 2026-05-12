@@ -1,0 +1,18 @@
+{
+  "name": "cnb-qa",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Playwright QA suite for FINAL_STAGING_DEPLOY.md §G + §H. Test-only workspace; does NOT ship in production images.",
+  "scripts": {
+    "test": "playwright test",
+    "test:public": "playwright test tests/public.spec.ts",
+    "test:admin": "playwright test tests/admin.spec.ts tests/status-states.spec.ts",
+    "test:api": "playwright test tests/api.spec.ts",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.48.2",
+    "@types/node": "20.14.10",
+    "typescript": "5.5.3"
+  }
+}
