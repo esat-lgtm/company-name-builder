@@ -1,3 +1,4 @@
+import CatalogUnavailable from "@/components/CatalogUnavailable";
 import Link from "next/link";
 
 import LegalBanner from "@/components/LegalBanner";
@@ -15,7 +16,8 @@ export const metadata = {
 
 type Search = { q?: string; price_min?: string; price_max?: string; style?: string; domain_available?: string };
 
-export default async function MarketplacePage({ searchParams }: { searchParams: Search }) {
+export default async function MarketplacePage({ searchParams: query }: { searchParams: Promise<Search> }) {
+  const searchParams = await query;
   const params: Record<string, string> = { limit: "60" };
   if (searchParams.q) params.q = searchParams.q;
   if (searchParams.price_min) params.price_min = searchParams.price_min;
@@ -24,6 +26,7 @@ export default async function MarketplacePage({ searchParams }: { searchParams: 
   if (searchParams.domain_available) params.domain_available = searchParams.domain_available;
 
   const packages = await listPackages(params);
+  if (packages === undefined) return <CatalogUnavailable />;
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">

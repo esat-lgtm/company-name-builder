@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { LEAD_FORM } from "@/lib/copy";
 
@@ -143,8 +143,9 @@ export default function LeadForm({
         />
       </div>
       <div>
-        <label className="block text-sm text-slate-500">{LEAD_FORM.labels.message}</label>
+        <label htmlFor="lead-message" className="block text-sm text-slate-500">{LEAD_FORM.labels.message}</label>
         <textarea
+          id="lead-message"
           className="w-full border rounded px-3 py-2 min-h-[100px]"
           value={form.message}
           onChange={(e) => setForm({ ...form, message: e.target.value })}
@@ -177,10 +178,12 @@ function Input(props: {
   type?: string;
   required?: boolean;
 }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-sm text-slate-500">{props.label}</label>
+      <label htmlFor={id} className="block text-sm text-slate-500">{props.label}</label>
       <input
+        id={id}
         className="w-full border rounded px-3 py-2"
         type={props.type || "text"}
         value={props.value}

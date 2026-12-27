@@ -31,17 +31,54 @@ export type Package = {
   meta_description: string | null;
 };
 
-export async function listPackages(params: Record<string, string> = {}): Promise<Package[]> {
-  const qs = new URLSearchParams(params).toString();
-  const res = await fetch(`${API_URL}/api/public/packages${qs ? `?${qs}` : ""}`, { next: { revalidate: 30 } });
-  if (!res.ok) return [];
-  return res.json();
+// A failed request must not be presented as an empty catalogue or a missing offer.
+function isPackage(value: unknown): value is Package {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<Package>;
+  return Number.isInteger(item.id) && typeof item.slug === "string" && item.slug.length > 0 &&
+    typeof item.company_name === "string" && typeof item.domain_name === "string" &&
+    typeof item.legal_suffix === "string" && typeof item.domain_status === "string" &&
+    typeof item.price === "string" &&
+    [item.category, item.short_description, item.business_case, item.slogan, item.brand_story,
+      item.ideal_for, item.legal_disclaimer, item.font_recommendation, item.logo_prompt,
+      item.seo_title, item.meta_description].every(v => v == null || typeof v === "string") &&
+    ["published", "sold", "reserved"].includes(item.status ?? "") &&
+    [item.style_tags, item.target_industries, item.color_palette, item.included_assets]
+      .every(values => Array.isArray(values) && values.every(v => typeof v === "string"));
 }
 
-export async function getPackage(slug: string): Promise<Package | null> {
-  const res = await fetch(`${API_URL}/api/public/packages/${slug}`, { next: { revalidate: 30 } });
-  if (!res.ok) return null;
-  return res.json();
+export async function listPackages(params: Record<string, string> = {}): Promise<Package[] | undefined> {
+  const qs = new URLSearchParams(params).toString();
+  try {
+    const res = await fetch(`${API_URL}/api/public/packages${qs ? `?${qs}` : ""}`, {
+      next: { revalidate: 30 }, signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return undefined;
+    const items: unknown = await res.json();
+    if (!Array.isArray(items)) return undefined;
+    const valid = items.filter(isPackage);
+    if (valid.length !== items.length) {
+      console.warn("Invalid catalogue rows skipped:", items.length - valid.length);
+      if (!valid.length) return undefined;
+    }
+    return valid;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function getPackage(slug: string): Promise<Package | null | undefined> {
+  try {
+    const res = await fetch(`${API_URL}/api/public/packages/${encodeURIComponent(slug)}`, {
+      cache: "no-store", signal: AbortSignal.timeout(5000),
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) return undefined;
+    const item: unknown = await res.json();
+    return isPackage(item) && item.slug === slug ? item : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Slovak label map now lives in lib/copy.ts. Re-exported here so existing

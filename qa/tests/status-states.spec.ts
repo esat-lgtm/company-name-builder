@@ -72,7 +72,7 @@ test.describe("§G status-state QA", () => {
           }),
         ).toBeVisible();
         await expect(
-          page.getByText(/Balík predstavuje návrh názvu pre novú spoločnosť/i),
+          page.locator("#lead").getByText(/Balík predstavuje návrh názvu pre novú spoločnosť/i),
         ).toBeVisible();
         await expect(
           page.getByRole("link", { name: /Pozrieť ďalšie názvy/i }),

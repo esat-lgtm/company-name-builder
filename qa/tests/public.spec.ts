@@ -69,7 +69,7 @@ test.describe("§G public-site browser QA", () => {
     ];
     for (const heading of expected) {
       await expect(
-        page.getByRole("heading", { name: new RegExp(heading, "i") }),
+        page.getByRole("heading", { name: heading, exact: true }),
       ).toBeVisible();
     }
   });
@@ -100,7 +100,7 @@ test.describe("§G public-site browser QA", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Vašu správu sme prijali/i)).toBeVisible();
     // The reminder explicitly restates the mandated phrasing
-    await expect(page.getByText(/Obchodnom registri SR/i)).toBeVisible();
+    await expect(page.locator("#lead").getByText(/Obchodnom registri SR/i)).toBeVisible();
   });
 
   test("G8: PDF link works (HTTP 200 + content-type application/pdf)", async ({

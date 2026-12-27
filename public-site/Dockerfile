@@ -4,8 +4,9 @@
 
 FROM node:20-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm install
+# Fail the build if the reviewed lock is absent or out of sync.
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
 FROM node:20-alpine AS dev
 WORKDIR /app
