@@ -1,3 +1,5 @@
+import { cache } from "react";
+import CatalogUnavailable from "@/components/CatalogUnavailable";
 import { notFound } from "next/navigation";
 
 import LeadForm from "@/components/LeadForm";
@@ -15,8 +17,12 @@ import {
 export const dynamic = "force-dynamic";
 
 
-export async function generateMetadata({ params }: { params: { slug: string } }) {
-  const pkg = await getPackage(params.slug);
+// One result per slug and server render, including a timeout or 404.
+const loadPackage = cache(getPackage);
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const pkg = await loadPackage(slug);
   if (!pkg) return {};
   const title =
     pkg.seo_title ||
@@ -34,9 +40,11 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   };
 }
 
-export default async function PackageDetailPage({ params }: { params: { slug: string } }) {
-  const pkg = await getPackage(params.slug);
-  if (!pkg) return notFound();
+export default async function PackageDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const pkg = await loadPackage(slug);
+  if (pkg === undefined) return <CatalogUnavailable />;
+  if (pkg === null) return notFound();
 
   const blocked = pkg.status === "sold" || pkg.status === "reserved";
   const categoryLabel = pkg.category ? CATEGORY_LABELS[pkg.category] || pkg.category : null;

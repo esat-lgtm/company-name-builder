@@ -30,12 +30,12 @@ export default function Login() {
         Username + password from your server&apos;s <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD_HASH</code>.
       </p>
       <div>
-        <label className="block text-sm text-slate-500">Username</label>
-        <input className="w-full border rounded px-3 py-2" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        <label htmlFor="username" className="block text-sm text-slate-500">Username</label>
+        <input id="username" autoComplete="username" className="w-full border rounded px-3 py-2" value={username} onChange={(e) => setUsername(e.target.value)} required />
       </div>
       <div>
-        <label className="block text-sm text-slate-500">Password</label>
-        <input type="password" className="w-full border rounded px-3 py-2" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <label htmlFor="password" className="block text-sm text-slate-500">Password</label>
+        <input id="password" autoComplete="current-password" type="password" className="w-full border rounded px-3 py-2" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </div>
       {error && <p className="text-red-600 text-sm">{error}</p>}
       <button disabled={busy} className="px-4 py-2 bg-slate-900 text-white rounded">

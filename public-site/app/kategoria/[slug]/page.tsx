@@ -1,3 +1,4 @@
+import CatalogUnavailable from "@/components/CatalogUnavailable";
 import { notFound } from "next/navigation";
 
 import LegalBanner from "@/components/LegalBanner";
@@ -8,21 +9,24 @@ import { CATEGORY_DESCRIPTIONS, MARKETPLACE, SEO, SITE } from "@/lib/copy";
 // Render on every request — see app/page.tsx for the full reason.
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata({ params }: { params: { slug: string } }) {
-  const label = CATEGORY_LABELS[params.slug] || params.slug;
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const label = CATEGORY_LABELS[slug] || slug;
   const description =
-    CATEGORY_DESCRIPTIONS[params.slug] || SEO.categoryFallbackDescription(label);
+    CATEGORY_DESCRIPTIONS[slug] || SEO.categoryFallbackDescription(label);
   return {
     title: SEO.categoryTitle(label, SITE.name),
     description,
   };
 }
 
-export default async function CategoryPage({ params }: { params: { slug: string } }) {
-  const label = CATEGORY_LABELS[params.slug];
+export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const label = CATEGORY_LABELS[slug];
   if (!label) return notFound();
-  const packages = await listPackages({ category: params.slug, limit: "60" });
-  const description = CATEGORY_DESCRIPTIONS[params.slug];
+  const packages = await listPackages({ category: slug, limit: "60" });
+  if (packages === undefined) return <CatalogUnavailable />;
+  const description = CATEGORY_DESCRIPTIONS[slug];
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">

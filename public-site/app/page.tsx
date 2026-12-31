@@ -1,3 +1,4 @@
+import CatalogUnavailable from "@/components/CatalogUnavailable";
 import Link from "next/link";
 
 import PackageCard from "@/components/PackageCard";
@@ -49,7 +50,7 @@ export default async function HomePage() {
           </Link>
         </div>
         <div className="grid md:grid-cols-3 gap-6">
-          {packages.map((p) => <PackageCard key={p.id} p={p} />)}
+          {packages === undefined ? <CatalogUnavailable /> : packages.map((p) => <PackageCard key={p.id} p={p} />)}
         </div>
       </section>
     </div>

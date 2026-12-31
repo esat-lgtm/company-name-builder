@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from typing import Optional
 
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -48,9 +48,17 @@ def create_access_token(*, subject: str) -> str:
 
 def decode_access_token(token: str) -> Optional[dict]:
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALG])
-    except JWTError:
+        claims = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALG],
+            options={"require": ["sub", "exp", "iat", "role"]},
+        )
+    except jwt.InvalidTokenError:
         return None
+    if not isinstance(claims["sub"], str) or not claims["sub"].strip():
+        return None
+    return claims
 
 
 def authenticate_admin(username: str, password: str) -> Optional[str]:
