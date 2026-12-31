@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import LegalBanner from "@/components/LegalBanner";
 import PackageCard from "@/components/PackageCard";
-import { CATEGORY_LABELS, listPackages } from "@/lib/api";
+import { CATEGORY_LABELS, searchPackages } from "@/lib/api";
 import { MARKETPLACE, SEO, SITE } from "@/lib/copy";
 
 // Render on every request — see app/page.tsx for the full reason.
@@ -14,18 +14,29 @@ export const metadata = {
   description: SEO.marketplaceDescription,
 };
 
-type Search = { q?: string; price_min?: string; price_max?: string; style?: string; domain_available?: string };
+type Filter = "q" | "price_min" | "price_max" | "style" | "domain_available";
+type Search = Partial<Record<Filter, string | string[]>>;
 
 export default async function MarketplacePage({ searchParams: query }: { searchParams: Promise<Search> }) {
-  const searchParams = await query;
+  const raw = await query;
+  const searchParams: Partial<Record<Filter, string>> = {};
   const params: Record<string, string> = { limit: "60" };
-  if (searchParams.q) params.q = searchParams.q;
-  if (searchParams.price_min) params.price_min = searchParams.price_min;
-  if (searchParams.price_max) params.price_max = searchParams.price_max;
-  if (searchParams.style) params.style = searchParams.style;
-  if (searchParams.domain_available) params.domain_available = searchParams.domain_available;
+  for (const key of ["q", "price_min", "price_max", "style", "domain_available"] as const) {
+    const value = raw[key];
+    const input = Array.isArray(value) ? value[value.length - 1] : value;
+    if (!input) continue;
+    searchParams[key] = input;
+    if (key === "price_min" || key === "price_max") {
+      // Preserve the typed price in the form. Send a decimal string without float rounding.
+      const price = input.trim();
+      if (price) params[key] = price.replace(/^([+-]?[0-9]+),([0-9]+)$/, "$1.$2");
+    } else {
+      params[key] = input;
+    }
+  }
 
-  const packages = await listPackages(params);
+  const result = await searchPackages(params);
+  const packages = result === "invalid-filters" ? null : result;
   if (packages === undefined) return <CatalogUnavailable />;
 
   return (
@@ -43,12 +54,14 @@ export default async function MarketplacePage({ searchParams: query }: { searchP
         />
         <input
           name="price_min"
+          inputMode="decimal"
           defaultValue={searchParams.price_min || ""}
           placeholder={MARKETPLACE.filters.priceFrom}
           className="border rounded px-3 py-2 w-28"
         />
         <input
           name="price_max"
+          inputMode="decimal"
           defaultValue={searchParams.price_max || ""}
           placeholder={MARKETPLACE.filters.priceTo}
           className="border rounded px-3 py-2 w-28"
@@ -72,6 +85,9 @@ export default async function MarketplacePage({ searchParams: query }: { searchP
           {MARKETPLACE.filters.submit}
         </button>
       </form>
+      {packages === null && (
+        <p role="alert" className="mt-4 text-red-700">{MARKETPLACE.filters.invalid}</p>
+      )}
 
       <div className="mt-8 flex flex-wrap gap-2 text-sm">
         {Object.entries(CATEGORY_LABELS).map(([slug, label]) => (
@@ -86,9 +102,9 @@ export default async function MarketplacePage({ searchParams: query }: { searchP
       </div>
 
       <div className="grid md:grid-cols-3 gap-6 mt-8">
-        {packages.map((p) => <PackageCard key={p.id} p={p} />)}
+        {packages?.map((p) => <PackageCard key={p.id} p={p} />)}
       </div>
-      {packages.length === 0 && (
+      {packages?.length === 0 && (
         <p className="mt-8 text-slate-500">{MARKETPLACE.empty}</p>
       )}
     </div>

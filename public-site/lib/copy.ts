@@ -41,6 +41,7 @@ export const MARKETPLACE = {
     priceTo: "Cena do",
     style: "Štýl",
     domainAvailable: "Iba s voľnou doménou",
+    invalid: "Skontrolujte zadané filtre. Cenu zadajte napríklad ako 12,50 alebo 12.50.",
     submit: "Filtrovať",
   },
   empty: "Žiadne balíky nezodpovedajú zadaným filtrom. Skúste rozšíriť kritériá.",

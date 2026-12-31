@@ -48,11 +48,19 @@ function isPackage(value: unknown): value is Package {
 }
 
 export async function listPackages(params: Record<string, string> = {}): Promise<Package[] | undefined> {
+  const result = await searchPackages(params);
+  return result === "invalid-filters" ? undefined : result;
+}
+
+export async function searchPackages(
+  params: Record<string, string>,
+): Promise<Package[] | "invalid-filters" | undefined> {
   const qs = new URLSearchParams(params).toString();
   try {
     const res = await fetch(`${API_URL}/api/public/packages${qs ? `?${qs}` : ""}`, {
       next: { revalidate: 30 }, signal: AbortSignal.timeout(5000),
     });
+    if (res.status === 422) return "invalid-filters";
     if (!res.ok) return undefined;
     const items: unknown = await res.json();
     if (!Array.isArray(items)) return undefined;
